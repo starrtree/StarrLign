@@ -12,8 +12,9 @@ This is a private server-to-server adapter for StarrTree Theater/X-LOC, not a ne
 ## Enable only after staging validation
 
 1. Deploy the draft against a separate empty/synthetic test database first, with the dashboard's Basic authentication configured.
-2. Configure a distinct, randomly generated `STARRLIGN_FOCUS_TOKEN` (at least 32 characters) on the StarrLign server and in the owner-authenticated X-LOC server. Do not reuse the dashboard password, expose a token in client JavaScript, add it to Git, or let an unauthenticated proxy forward calls. The server forwards it as `Authorization: Bearer <token>`. The routes are disabled without both the scoped token and the existing dashboard credentials.
-3. Verify unauthorized access, no cache, the project/task workflow, the dashboard's normal saves, and a deliberately stale save. Keep earlier deployments away from the same live database (they don't check revisions), then ask the owner to reload older open tabs before enabling the bridge. A conflicting dashboard edit stays unsaved in its tab: copy it before refreshing.
-4. Leave the feature token unset to disable this bridge. Disabling it does not undo changes that were already saved.
+2. Before any connection to real records, independently verify anonymous requests to both the dashboard and its existing `/api/db` are rejected. The draft does not change legacy behavior while disabled; an unprotected legacy deployment must be secured first, including alternate/old URLs that can still reach the database.
+3. Configure a distinct, randomly generated `STARRLIGN_FOCUS_TOKEN` (at least 32 characters) on the StarrLign server and in the owner-authenticated X-LOC server. Do not reuse the dashboard password, expose a token in client JavaScript, add it to Git, or let an unauthenticated proxy forward calls. The server forwards it as `Authorization: Bearer <token>`. The routes are disabled without both the scoped token and the existing dashboard credentials.
+4. Verify unauthorized access, no cache, the project/task workflow, the dashboard's normal saves, and a deliberately stale save. Keep earlier deployments away from the same live database (they don't check revisions), then ask the owner to reload older open tabs before enabling the bridge. A conflicting dashboard edit stays unsaved in its tab: copy it before refreshing.
+5. Leave the feature token unset to disable this bridge. Disabling it does not undo changes that were already saved.
 
 Tests use synthetic records only: `node --test tests/focus-bridge.test.mjs` on Node 22.13+.
