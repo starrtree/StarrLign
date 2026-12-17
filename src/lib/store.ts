@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toast } from 'sonner';
 import {
   AppState,
   Block,
@@ -227,17 +228,31 @@ const isDatabaseSnapshotEmpty = (snapshot: DatabaseSnapshot): boolean => {
 
 let saveTimeout: ReturnType<typeof setTimeout> | null = null;
 
-const persistSnapshot = async (snapshot: DatabaseSnapshot) => {
-  const response = await fetch('/api/db', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(snapshot),
-  });
+let workspaceRevision: number | undefined;
+let writeQueue: Promise<unknown> = Promise.resolve();
+let revisionConflict = false;
 
-  const result = await response.json();
-  if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Failed to save database snapshot');
-  }
+const persistSnapshot = (snapshot: DatabaseSnapshot): Promise<void> => {
+  const write = writeQueue.then(async () => {
+    if (revisionConflict) throw new Error('Local edits are unsaved because the workspace changed');
+    const response = await fetch('/api/db', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...snapshot, revision: workspaceRevision }),
+    });
+
+    const result = await response.json();
+    if (response.status === 409) {
+      revisionConflict = true;
+      toast.error('Workspace changed. Your edits here are unsaved. Copy them before reloading.');
+    }
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Failed to save database snapshot');
+    }
+    if (typeof result.revision === 'number') workspaceRevision = result.revision;
+  });
+  writeQueue = write.catch(() => undefined);
+  return write;
 };
 
 const saveToDatabase = (state: AppState) => {
@@ -267,6 +282,7 @@ export const loadFromDatabase = async (): Promise<DatabaseSnapshot | null> => {
     const response = await fetch('/api/db');
     const result = await response.json();
     if (response.ok && result.success && result.data) {
+      workspaceRevision = typeof result.revision === 'number' ? result.revision : undefined;
       return result.data as DatabaseSnapshot;
     }
     return null;

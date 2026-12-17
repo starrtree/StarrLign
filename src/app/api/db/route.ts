@@ -1,3 +1,4 @@
+import { advanceRevision, bridgeConfigured, isRevision, readRevision } from '@/lib/focus-revision';
 import { NextRequest, NextResponse } from 'next/server';
 import { turso, initializeDatabase, isDatabaseAvailable, getDatabaseMode } from '@/lib/turso';
 import { Task, Project, ProjectCategory, Document, Budget, MoneyEntry, InvestmentPosition } from '@/lib/types';
@@ -38,6 +39,7 @@ export async function GET() {
   try {
     await ensureDbInit();
 
+    const revision = bridgeConfigured() ? await readRevision(turso) : undefined;
     const tasksResult = await turso.execute('SELECT * FROM tasks ORDER BY createdAt DESC');
     const tasks: Task[] = tasksResult.rows.map((row) => ({
       id: String(row.id),
@@ -110,9 +112,13 @@ export async function GET() {
     const investmentPositions = investmentPositionsResult.rows[0] ? parseJsonField<InvestmentPosition[]>(investmentPositionsResult.rows[0].value, []) : [];
     const baseIncomeMonthly = baseIncomeMonthlyResult.rows[0] ? Number(baseIncomeMonthlyResult.rows[0].value ?? 0) : 0;
 
+    if (revision !== undefined && revision !== await readRevision(turso)) {
+      return NextResponse.json({ success: false, error: 'Workspace changed during load; refresh to try again' }, { status: 409 });
+    }
     return NextResponse.json({
       success: true,
       databaseMode: getDatabaseMode(),
+      revision,
       data: { tasks, projects, projectCategories, documents, tags, budgets, moneyEntries, investmentPositions, baseIncomeMonthly },
     });
   } catch (error) {
@@ -239,6 +245,24 @@ export async function POST(request: NextRequest) {
       args: [String(Number(baseIncomeMonthly || 0))],
     });
 
+    if (bridgeConfigured()) {
+      if (!isRevision(body.revision)) {
+        return NextResponse.json({ success: false, error: 'Workspace revision required; refresh to try again' }, { status: 409 });
+      }
+      const tx = await turso.transaction('write');
+      try {
+        const revision = await readRevision(tx);
+        if (revision !== body.revision) {
+          return NextResponse.json({ success: false, error: 'Workspace changed; unsaved edits were not uploaded' }, { status: 409 });
+        }
+        await tx.batch(batchStatements);
+        const next = await advanceRevision(tx, revision);
+        await tx.commit();
+        return NextResponse.json({ success: true, databaseMode: getDatabaseMode(), revision: next });
+      } finally {
+        tx.close();
+      }
+    }
     await turso.batch(batchStatements);
 
     return NextResponse.json({ success: true, databaseMode: getDatabaseMode() });

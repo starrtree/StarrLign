@@ -32,6 +32,9 @@ function decodeBasicAuthHeader(value) {
 }
 
 export function proxy(request: NextRequest) {
+  // This one route enforces its own scoped, fail-closed Bearer authentication.
+  if (request.nextUrl.pathname === '/api/focus') return NextResponse.next();
+
   const username = process.env.APP_BASIC_AUTH_USERNAME;
   const password = process.env.APP_BASIC_AUTH_PASSWORD;
 
